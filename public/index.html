@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#16110e" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>周圍美食地圖</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="icon.svg" />
+  <link rel="stylesheet" href="css/app.css" />
+</head>
+<body>
+  <header class="topbar">
+    <span class="logo" aria-hidden="true"><img src="icon.svg" alt="" /></span>
+    <button class="icon-btn" id="moreBtn" aria-label="更多">⋯</button>
+  </header>
+
+  <main id="app">
+    <h1 class="title">周圍<em>美食</em>地圖</h1>
+
+    <div class="chips" id="chips" aria-label="篩選條件（點一下切換）"></div>
+
+    <div class="map-wrap">
+      <div id="map" class="map" role="region" aria-label="地圖"></div>
+      <div id="mapNote" class="map-note" hidden></div>
+    </div>
+
+    <button class="primary" id="locateBtn">◎ 定位找周圍美食</button>
+
+    <form class="search" id="searchForm" autocomplete="off">
+      <input id="placeInput" type="search" placeholder="或輸入地點：板橋車站、逢甲夜市…" enterkeyhint="search" />
+      <button type="submit" class="ghost">搜尋</button>
+    </form>
+
+    <section id="panel" aria-live="polite"></section>
+  </main>
+
+  <nav class="tabbar" id="tabbar">
+    <button data-tab="food" class="active"><span>食</span>周圍美食</button>
+    <button data-tab="breakfast"><span>早</span>早餐吃什麼</button>
+    <button data-tab="dinner"><span>晚</span>今晚吃什麼</button>
+    <button data-tab="events"><span>集</span>本週活動</button>
+    <button data-tab="outing"><span>遊</span>親子景點</button>
+  </nav>
+
+  <dialog id="sheet" class="sheet">
+    <form method="dialog">
+      <h2>關於資料</h2>
+      <p>餐廳、景點的評分與評論數來自 Google 地圖，每次按搜尋時即時查詢，不另外存檔。點店名可以在 Google 地圖上核對。</p>
+      <p>親子活動來自文化部「親子活動」開放資料，每天更新。天氣來自 Open-Meteo。</p>
+      <p>「隨便選」會避開最近抽過的幾家。</p>
+      <div class="sheet-actions">
+        <button type="button" id="clearRecent" class="ghost">清除抽過的紀錄</button>
+        <button value="close" class="ghost">關閉</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
