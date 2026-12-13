@@ -16,16 +16,17 @@ const TABS = {
   outing: { mode: "outing", kind: "outing", locate: "◎ 定位找親子景點" },
 };
 
+// 下拉選單的選項：每個只放幾個常用值
 const OPTIONS = {
   radius: {
-    food: [500, 1000, 1500, 2000, 3000, 5000],
-    breakfast: [500, 1000, 1500, 2000, 3000],
-    dinner: [500, 1000, 1500, 2000, 3000, 5000],
-    outing: [5000, 10000, 15000, 25000, 40000],
-    events: [5000, 10000, 20000, 40000],
+    food: [1000, 2000, 3000, 5000],
+    breakfast: [1000, 1500, 2000, 3000],
+    dinner: [1000, 2000, 3000, 5000],
+    outing: [10000, 15000, 25000, 40000],
+    events: [10000, 20000, 40000],
   },
-  minRating: [3.5, 4.0, 4.2, 4.5],
-  minReviews: [0, 50, 100, 300, 500],
+  minRating: [3.8, 3.9, 4.0, 4.1, 4.2],
+  minReviews: [50, 100, 200, 500],
 };
 
 const DEFAULT_CRIT = {
@@ -35,6 +36,20 @@ const DEFAULT_CRIT = {
   outing: { radius: 15000, minRating: 4.0, minReviews: 200 },
   events: { radius: 20000 },
 };
+
+const optionsFor = (tab, name) => (name === "radius" ? OPTIONS.radius[tab] : OPTIONS[name]);
+
+// 手機上記住的條件，如果不在現在的選項裡（例如舊版的 4.5★），就回到預設值
+function loadCrit(saved) {
+  const crit = structuredClone(DEFAULT_CRIT);
+  for (const [tab, def] of Object.entries(crit)) {
+    for (const name of Object.keys(def)) {
+      const v = Number(saved?.[tab]?.[name]);
+      if (optionsFor(tab, name).includes(v)) def[name] = v;
+    }
+  }
+  return crit;
+}
 
 const store = {
   get(k, d) {
@@ -57,7 +72,7 @@ const state = {
   tab: "food",
   origin: store.get("origin", null), // 只存在自己手機上
   area: store.get("area", ""),
-  crit: { ...structuredClone(DEFAULT_CRIT), ...store.get("crit", {}) },
+  crit: loadCrit(store.get("crit", {})),
   results: {}, // tab -> { key, data, searchedRadius }
   loading: false,
   sort: "best",
@@ -80,33 +95,45 @@ function toast(msg, ms = 2600) {
   toast._t = setTimeout(() => (t.hidden = true), ms);
 }
 
-// ---------- 篩選條件 chips ----------
+// ---------- 篩選條件（下拉選單） ----------
 
-function chipLabel(name, v) {
+function optionLabel(name, v) {
   if (name === "radius") return v >= 1000 ? `${v / 1000} 公里內` : `${v} 公尺內`;
   if (name === "minRating") return `Google ${v.toFixed(1)}★ 以上`;
-  if (name === "minReviews") return v ? `評論 ${v} 則以上` : "不限評論數";
+  if (name === "minReviews") return `評論 ${v} 則以上`;
   return String(v);
 }
 
+const FILTER_NAMES = { radius: "距離", minRating: "Google 評分", minReviews: "評論數" };
+
 function renderChips() {
-  const c = state.crit[state.tab];
-  const names = state.tab === "events" ? ["radius"] : ["radius", "minRating", "minReviews"];
+  const tab = state.tab;
+  const c = state.crit[tab];
+  const names = tab === "events" ? ["radius"] : ["radius", "minRating", "minReviews"];
   $("#chips").innerHTML = names
-    .map((n) => `<button class="chip" data-chip="${n}" title="點一下換條件">${esc(chipLabel(n, c[n]))}</button>`)
+    .map((n) => {
+      const opts = optionsFor(tab, n)
+        .map((v) => `<option value="${v}"${v === c[n] ? " selected" : ""}>${esc(optionLabel(n, v))}</option>`)
+        .join("");
+      return `<label class="chip"><span class="sr-only">${FILTER_NAMES[n]}</span><select data-filter="${n}">${opts}</select></label>`;
+    })
     .join("");
 }
 
-function cycleChip(name) {
-  const c = state.crit[state.tab];
-  const opts = name === "radius" ? OPTIONS.radius[state.tab] : OPTIONS[name];
-  const i = opts.indexOf(c[name]);
-  c[name] = opts[(i + 1) % opts.length];
+function setFilter(name, value) {
+  const tab = state.tab;
+  const c = state.crit[tab];
+  const v = Number(value);
+  if (!optionsFor(tab, name).includes(v)) return;
+  c[name] = v;
   store.set("crit", state.crit);
-  renderChips();
-  const r = state.results[state.tab];
-  if (r && name === "radius" && c.radius > r.searchedRadius) {
-    toast("範圍變大了，按「重新搜尋」找更遠的");
+  const r = state.results[tab];
+  // 評分、評論數、縮小距離：直接篩手上的結果。
+  // 距離放大，或星等調到比 Google 端先篩掉的還低，才需要重新找。
+  if (r && r.key === originKey()) {
+    if (name === "radius" && v > r.searchedRadius) return search();
+    const gMin = r.data?.criteria?.googleMinRating;
+    if (name === "minRating" && gMin != null && v < gMin) return search();
   }
   render();
 }
@@ -472,9 +499,9 @@ function bind() {
     e.preventDefault();
     searchPlace($("#placeInput").value);
   });
-  $("#chips").addEventListener("click", (e) => {
-    const b = e.target.closest("[data-chip]");
-    if (b) cycleChip(b.dataset.chip);
+  $("#chips").addEventListener("change", (e) => {
+    const sel = e.target.closest("[data-filter]");
+    if (sel) setFilter(sel.dataset.filter, sel.value);
   });
   $("#tabbar").addEventListener("click", (e) => {
     const b = e.target.closest("[data-tab]");

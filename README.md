@@ -10,7 +10,7 @@
 | 本週活動 | 這個週末／未來 7 天附近的親子活動，可隨機推薦 | 文化部「親子活動」開放資料 |
 | 親子景點 | 公園、博物館、水族館等，下雨天先推室內，可隨機推薦 | Google Places API (New) + Open-Meteo 天氣 |
 
-上面的條件（距離、星等、評論數）點一下就會換，篩選在手機上做，不會多花查詢次數。
+上面的條件（距離、星等、評論數）是小下拉選單，選項只有幾個，選過會記在手機上。調星等、評論數或把距離縮小，都是直接篩手上的結果，不會多花查詢次數；距離放大才會自動重新找一次。
 只有按「定位」「搜尋」「重新搜尋」或第一次切到某個分頁時才會查詢。
 
 網址加上 `?demo=1` 會用假資料跑，不需要任何金鑰，可以先看畫面。
@@ -25,7 +25,8 @@ public/             網頁（純 HTML/CSS/JS，不用 build）
   js/api.js         呼叫後端；?demo=1 改用 js/demo.js 假資料
 functions/          Firebase Cloud Functions（Node 22，asia-east1）
   index.js          /api/config /api/nearby /api/geocode /api/activities /api/weather
-  lib/places.js     Places API (New) 附近搜尋，只取需要的欄位
+  lib/places.js     Places API (New) 附近搜尋（親子景點用），只取需要的欄位
+  lib/textsearch.js Places API (New) 文字搜尋（餐廳、早餐用），切塊＋翻頁，漏得比較少
   lib/geocode.js    地址↔座標
   lib/activities.js 文化部親子活動
   lib/weather.js    天氣（Open-Meteo，免金鑰）
@@ -137,7 +138,11 @@ MAPS_BROWSER_KEY=...
 
 以 Google 地圖平台每月免費額度來看（價格以 Google 官方價目表為準）：
 
-- 附近搜尋：因為有取評分、評論數、營業時間，算 Enterprise 等級，每月前 1,000 次免費，之後每 1,000 次約 35 美元。一天查 30 次以內不用錢。
+- 餐廳、早餐用文字搜尋（Text Search Enterprise）：每月前 1,000 次免費，之後每 1,000 次約 35 美元。為了不漏店，一次搜尋會把範圍切成幾塊、每塊翻頁：
+  - 1 公里內：1 塊 × 最多 3 頁 = 最多 3 次
+  - 1.5 公里以上：4 塊 × 最多 2 頁 = 最多 8 次
+  - 所以免費額度大約夠按 125 次（2 公里）到 330 次（1 公里）。調星等、評論數、縮小距離不會再查。
+- 親子景點用附近搜尋（Nearby Search Enterprise）：每按一次 1 次，另外有自己的每月 1,000 次免費。
 - 地址轉座標：每月 10,000 次免費。親子活動沒有座標的場地會用到，每次最多 40 筆，同一個地址會記在記憶體裡不重複查。
 - 地圖載入：每月 10,000 次免費。
 - 文化部開放資料、Open-Meteo 天氣：免費。
