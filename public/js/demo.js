@@ -36,6 +36,7 @@ export async function nearby({ lat, lng, mode, radius, minRating, minReviews }) 
       rating: Math.round((3.6 + r() * 1.3) * 10) / 10,
       reviews: Math.round(20 + r() * 1500),
       openNow: r() > 0.25,
+      openTonight: r() > 0.2,
       indoor: kind === "outing" && i % 2 === 1,
       distance: dist({ lat, lng }, p),
     };

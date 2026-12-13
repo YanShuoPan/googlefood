@@ -273,9 +273,10 @@ function doPick() {
     const { shown } = currentPlaces(tab);
     pool = shown;
     if (TABS[tab].kind === "pick" && state.openOnly) {
-      const open = shown.filter((p) => p.openNow === true);
+      // 晚餐看「今晚有沒有開」（下午先抽也準）；早餐看現在有沒有開
+      const open = tab === "dinner" ? shown.filter((p) => p.openTonight === true) : shown.filter((p) => p.openNow === true);
       if (open.length) pool = open;
-      else note = "現在沒有確定營業中的店，從全部裡面選";
+      else note = tab === "dinner" ? "找不到確定今晚有開的店，從全部裡面選" : "現在沒有確定營業中的店，從全部裡面選";
     }
     if (tab === "outing" && weekendRainy()) {
       const indoor = shown.filter((p) => p.indoor);
@@ -390,14 +391,14 @@ function render() {
 
   if (def.kind === "pick" || def.kind === "outing") {
     if (def.kind === "pick") {
-      html += `<label class="toggle"><input type="checkbox" id="openOnly" ${state.openOnly ? "checked" : ""}> 只從現在營業中的店選</label>`;
+      html += `<label class="toggle"><input type="checkbox" id="openOnly" ${state.openOnly ? "checked" : ""}> ${state.tab === "dinner" ? "只從今晚有開的店選" : "只從現在營業中的店選"}</label>`;
     }
     if (pick) {
       html += `
         <div class="pick" id="pickCard">
           <div class="label">${def.kind === "outing" ? "這個假日去這裡" : esc(def.pickLabel)}</div>
           <h3>${esc(pick.name)}</h3>
-          <div class="sub"><span>★ ${pick.rating?.toFixed(1) ?? "–"}（${pick.reviews}）</span><span>${formatDistance(pick.distance)}</span>${pick.openNow === true ? `<span class="open">營業中</span>` : ""}</div>
+          <div class="sub"><span>★ ${pick.rating?.toFixed(1) ?? "–"}（${pick.reviews}）</span><span>${formatDistance(pick.distance)}</span>${tab === "dinner" && pick.openTonight === true ? `<span class="open">今晚有開</span>` : pick.openNow === true ? `<span class="open">營業中</span>` : ""}</div>
           <div class="pick-buttons">
             <button class="ghost" data-act="pick">換一家</button>
             ${pick.mapsUrl ? `<a class="go" href="${esc(pick.mapsUrl)}" target="_blank" rel="noopener">開 Google 地圖</a>` : ""}

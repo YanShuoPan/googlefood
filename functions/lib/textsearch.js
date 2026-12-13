@@ -8,22 +8,50 @@ import { normalizePlace, passes, FIELD_MASK } from "./places.js";
 
 const ENDPOINT = "https://places.googleapis.com/v1/places:searchText";
 
-// 多拿 types（用來去掉超市、便利商店）和 nextPageToken（翻頁）。
-export const TEXT_FIELD_MASK = `${FIELD_MASK},places.types,nextPageToken`;
+// 多拿 types（用來去掉超市、便利商店）、每週營業時間（晚餐判斷今晚有沒有開）和 nextPageToken（翻頁）。
+// regularOpeningHours 跟已經在用的 currentOpeningHours 同一個計費等級（Enterprise），不會變貴。
+export const TEXT_FIELD_MASK = `${FIELD_MASK},places.types,places.regularOpeningHours.periods,nextPageToken`;
 
 export const TEXT_MODES = {
-  food: { query: "美食" },
-  dinner: { query: "美食" },
-  breakfast: { query: "早餐" },
+  food: { queries: ["美食"] },
+  dinner: { queries: ["晚餐"] },
+  // 豆漿店、早午餐、蛋餅店不一定叫「早餐」，多搜幾個字再合併
+  breakfast: { queries: ["早餐", "早午餐", "豆漿", "蛋餅"] },
 };
 
-// 每次按搜尋最多打幾次 Google：小範圍 1 塊 × 3 頁，大範圍 4 塊 × 2 頁。
+// 每次按搜尋最多打 8 次 Google：
+// - 一個搜尋字：小範圍 1 塊 × 3 頁，大範圍切 4 塊 × 2 頁
+// - 多個搜尋字（早餐 4 個）：不切塊，每個字 2 頁
 export const SMALL_RADIUS = 1200;
 export const MAX_CALLS = 8;
 
-export function plan(radius) {
+export function plan(radius, queryCount = 1) {
+  if (queryCount > 1) return { split: 1, pages: Math.max(1, Math.floor(MAX_CALLS / queryCount)) };
   return radius <= SMALL_RADIUS ? { split: 1, pages: 3 } : { split: 2, pages: 2 };
 }
+
+// 今晚 18:30 有沒有開（台北時間的今天）。沒有營業時間資料回傳 null。
+const WEEK = 7 * 1440;
+export function openAt(periods, day, minute) {
+  if (!Array.isArray(periods) || !periods.length) return null;
+  const t = day * 1440 + minute;
+  for (const pr of periods) {
+    if (!pr?.open) continue;
+    if (!pr.close) return true; // 只有 open 沒有 close：24 小時營業
+    const o = pr.open.day * 1440 + (pr.open.hour || 0) * 60 + (pr.open.minute || 0);
+    let c = pr.close.day * 1440 + (pr.close.hour || 0) * 60 + (pr.close.minute || 0);
+    if (c <= o) c += WEEK;
+    if ((t >= o && t < c) || (t + WEEK >= o && t + WEEK < c)) return true;
+  }
+  return false;
+}
+
+export function taipeiWeekday(now = new Date()) {
+  const wd = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Taipei", weekday: "short" }).format(now);
+  return ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(wd);
+}
+
+export const DINNER_MINUTE = 18 * 60 + 30;
 
 // Google 的 minRating 只接受 0.5 的倍數，而且會「無條件進位」（3.8 會變成 4.0，把 3.8、3.9 的店擋掉）。
 // 所以往下取到 0.5，剩下的在我們這邊再篩。
@@ -53,11 +81,10 @@ export function cells({ lat, lng, radius }, split) {
   return out;
 }
 
-export function buildTextRequest({ mode, rectangle, minRating, pageToken }) {
-  const m = TEXT_MODES[mode];
-  if (!m) throw new Error(`unknown mode: ${mode}`);
+export function buildTextRequest({ query, rectangle, minRating, pageToken }) {
+  if (!query) throw new Error("missing query");
   const body = {
-    textQuery: m.query,
+    textQuery: query,
     pageSize: 20,
     languageCode: "zh-TW",
     regionCode: "TW",
@@ -105,14 +132,14 @@ async function callOnce({ body, apiKey, fetchImpl }) {
 }
 
 // 一塊長方形：第 1 頁失敗就算失敗；後面的頁失敗就用已經拿到的。
-async function searchCell({ mode, rectangle, minRating, pages, apiKey, fetchImpl, counter }) {
+async function searchCell({ query, rectangle, minRating, pages, apiKey, fetchImpl, counter }) {
   const found = [];
   let pageToken;
   for (let page = 0; page < pages; page++) {
     let data;
     try {
       counter.calls++;
-      data = await callOnce({ body: buildTextRequest({ mode, rectangle, minRating, pageToken }), apiKey, fetchImpl });
+      data = await callOnce({ body: buildTextRequest({ query, rectangle, minRating, pageToken }), apiKey, fetchImpl });
     } catch (e) {
       if (page === 0) throw e;
       break;
@@ -124,13 +151,20 @@ async function searchCell({ mode, rectangle, minRating, pages, apiKey, fetchImpl
   return found;
 }
 
-export async function searchText({ lat, lng, radius, mode, minRating, minReviews, apiKey, fetchImpl = fetch }) {
+export async function searchText({ lat, lng, radius, mode, minRating, minReviews, apiKey, fetchImpl = fetch, now = new Date() }) {
+  const m = TEXT_MODES[mode];
+  if (!m) throw new Error(`unknown mode: ${mode}`);
   const origin = { lat, lng };
-  const { split, pages } = plan(radius);
+  const { split, pages } = plan(radius, m.queries.length);
   const counter = { calls: 0 };
-  const settled = await Promise.allSettled(
-    cells({ ...origin, radius }, split).map((rectangle) => searchCell({ mode, rectangle, minRating, pages, apiKey, fetchImpl, counter })),
-  );
+  const jobs = [];
+  for (const query of m.queries) {
+    for (const rectangle of cells({ ...origin, radius }, split)) {
+      jobs.push(searchCell({ query, rectangle, minRating, pages, apiKey, fetchImpl, counter }));
+    }
+  }
+  const settled = await Promise.allSettled(jobs);
+  const today = taipeiWeekday(now);
   const ok = settled.filter((s) => s.status === "fulfilled");
   if (!ok.length) throw settled[0].reason;
 
@@ -139,6 +173,7 @@ export async function searchText({ lat, lng, radius, mode, minRating, minReviews
     for (const raw of s.value) {
       if (!raw?.id || byId.has(raw.id) || !isFood(raw)) continue;
       const p = normalizePlace(raw, origin);
+      p.openTonight = openAt(raw.regularOpeningHours?.periods, today, DINNER_MINUTE);
       // 長方形的四個角會超出圓，超出搜尋範圍的就不要
       if (p.distance != null && p.distance > radius) continue;
       byId.set(raw.id, p);
