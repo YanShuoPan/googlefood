@@ -33,7 +33,20 @@ jobs:
       - uses: google-github-actions/auth@v2
         with:
           credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: 檢查金鑰 secret 是否已建立
+        id: check
+        run: |
+          if gcloud secrets describe PLACES_API_KEY --project "$PROJECT_ID" >/dev/null 2>&1 \
+            && gcloud secrets describe MAPS_BROWSER_KEY --project "$PROJECT_ID" >/dev/null 2>&1; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::還沒建立金鑰 secret，先跳過部署。請到 Actions 執行「一鍵設定」。"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: 部署
+        if: steps.check.outputs.ready == 'true'
         run: npx --yes firebase-tools@15 deploy --only functions,hosting --project "$PROJECT_ID" --non-interactive --force
       - name: 網址
+        if: steps.check.outputs.ready == 'true'
         run: echo "上線網址：https://${PROJECT_ID}.web.app" >> "$GITHUB_STEP_SUMMARY"
