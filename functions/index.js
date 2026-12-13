@@ -6,6 +6,7 @@ import { defineSecret } from "firebase-functions/params";
 import { logger } from "firebase-functions";
 
 import { searchNearby, MODES } from "./lib/places.js";
+import { searchText, TEXT_MODES } from "./lib/textsearch.js";
 import { geocode, reverseGeocode } from "./lib/geocode.js";
 import { loadActivities, findActivities } from "./lib/activities.js";
 import { forecast } from "./lib/weather.js";
@@ -52,13 +53,17 @@ async function handleNearby(req, res) {
   const key = PLACES_API_KEY.value();
 
   const [result, area] = await Promise.all([
-    searchNearby({ ...origin, radius, mode, minRating, minReviews, apiKey: key }),
+    // 餐廳用文字搜尋（漏得少）；親子景點維持附近搜尋
+    (TEXT_MODES[mode] ? searchText : searchNearby)({ ...origin, radius, mode, minRating, minReviews, apiKey: key }),
     b.withArea ? reverseGeocode(origin, key).catch(() => ({ city: "", label: "" })) : null,
   ]);
+  const { googleMinRating = null, calls = 1, partial = false, ...lists } = result;
+  if (partial) logger.warn("text search partial", { mode, calls });
   send(res, 200, {
-    ...result,
+    ...lists,
     area,
-    criteria: { radius, minRating, minReviews, mode },
+    partial,
+    criteria: { radius, minRating, minReviews, mode, googleMinRating },
     fetchedAt: new Date().toISOString(),
   });
 }

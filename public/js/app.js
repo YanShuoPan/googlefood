@@ -128,8 +128,13 @@ function setFilter(name, value) {
   c[name] = v;
   store.set("crit", state.crit);
   const r = state.results[tab];
-  // 評分、評論數、縮小距離：直接篩手上的結果。距離放大才需要重新找。
-  if (r && r.key === originKey() && name === "radius" && v > r.searchedRadius) return search();
+  // 評分、評論數、縮小距離：直接篩手上的結果。
+  // 距離放大，或星等調到比 Google 端先篩掉的還低，才需要重新找。
+  if (r && r.key === originKey()) {
+    if (name === "radius" && v > r.searchedRadius) return search();
+    const gMin = r.data?.criteria?.googleMinRating;
+    if (name === "minRating" && gMin != null && v < gMin) return search();
+  }
   render();
 }
 
