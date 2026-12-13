@@ -7,6 +7,11 @@ let markers = [];
 let meMarker = null;
 let fallbackEl = null;
 
+// 金鑰不允許這個網址時（例如 PR 預覽網址），Google 會呼叫這個函式；清單照常能用。
+export function onAuthFailure(fn) {
+  window.gm_authFailure = fn;
+}
+
 function loadScript(key) {
   return new Promise((resolve, reject) => {
     window.__gfMapsReady = resolve;

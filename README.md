@@ -30,69 +30,94 @@ functions/          Firebase Cloud Functions（Node 22，asia-east1）
   lib/activities.js 文化部親子活動
   lib/weather.js    天氣（Open-Meteo，免金鑰）
   test/             單元測試：cd functions && npm test
+scripts/
+  create-deploy-sa.sh 建部署用的服務帳戶（在 Cloud Shell 跑一次）
+  setup-keys.sh       建金鑰、存 secret（一鍵設定會呼叫）
 ```
 
 - Google 金鑰放在 Secret Manager，由後端函式使用，不會出現在網頁或 repo 裡（這個 repo 是公開的，請不要把金鑰寫進任何檔案）。
 - 依 Google 的規定：地點資料不存檔、不預先抓；只在手機上記住抽過的店的 place ID。Google 的地點只畫在 Google 地圖上，清單旁標示 Google Maps。
 - 查詢只取這些欄位：名稱、座標、類別、地址、Google 地圖連結、評分、評論數、是否營業中、價位。沒有取評論內文和照片（比較貴）。
 
-## 第一次設定（大約 15 分鐘）
+## 第一次設定
 
-### 1. 建 Firebase 專案
+大部分都由 GitHub Actions 自動做。你只要做下面兩步，然後按一次「一鍵設定」。
+
+### 你要做的 1：建 Firebase 專案（要綁卡）
 
 1. 到 [Firebase 主控台](https://console.firebase.google.com/) 新增專案（例如 `googlefood`），記下**專案 ID**。
 2. 左下角升級成 **Blaze（用量計費）**，Cloud Functions 需要。
 3. 到 [Google Cloud 帳單 → 預算與快訊](https://console.cloud.google.com/billing/budgets) 設預算警示，例如每月 5 美元。
 
-### 2. 開 API
+### 你要做的 2：給 GitHub 部署權限
 
-在 Google Cloud 主控台選同一個專案，到「API 和服務 → 程式庫」啟用：
+1. 打開 [Google Cloud Shell](https://shell.cloud.google.com/)，執行：
 
-- **Places API (New)**
-- **Geocoding API**
-- **Maps JavaScript API**
+   ```bash
+   curl -fsSLO https://raw.githubusercontent.com/YanShuoPan/googlefood/main/scripts/create-deploy-sa.sh
+   bash create-deploy-sa.sh 你的專案ID
+   ```
 
-### 3. 建兩把金鑰（API 和服務 → 憑證 → 建立憑證 → API 金鑰）
+   它會建一個服務帳戶 `github-deploy`，給它下面這些權限，並產生 `github-deploy-key.json`：
 
-| 金鑰 | API 限制 | 應用程式限制 |
-| --- | --- | --- |
-| 伺服器用（給 `PLACES_API_KEY`） | 只勾 Places API (New)、Geocoding API | 無（Cloud Functions 沒有固定 IP） |
-| 瀏覽器用（給 `MAPS_BROWSER_KEY`） | 只勾 Maps JavaScript API | 網站：`https://專案ID.web.app/*`、`https://專案ID.firebaseapp.com/*`、`https://專案ID--*.web.app/*`（PR 預覽網址） |
+   | 角色 | 用途 |
+   | --- | --- |
+   | Firebase Hosting 管理員 `roles/firebasehosting.admin` | 部署網頁、PR 預覽網址 |
+   | Cloud Functions 管理員 `roles/cloudfunctions.admin` | 部署後端函式 |
+   | Cloud Run 管理員 `roles/run.admin` | 第二代函式跑在 Cloud Run，要設定公開呼叫 |
+   | 服務帳戶使用者 `roles/iam.serviceAccountUser` | 讓函式用預設的執行身分 |
+   | Artifact Registry 管理員 `roles/artifactregistry.admin` | 函式映像檔與自動清理設定 |
+   | Secret Manager 管理員 `roles/secretmanager.admin` | 建立金鑰 secret，並讓函式讀得到 |
+   | 服務使用情形管理員 `roles/serviceusage.serviceUsageAdmin` | 開啟需要的 API |
+   | API 金鑰管理員 `roles/serviceusage.apiKeysAdmin` | 建立、限制 API 金鑰 |
 
-### 4. 設每日上限（防止被亂打）
+   不想用指令的話，也可以在「IAM → 服務帳戶」手動建，給上面這些角色，再到「金鑰 → 新增金鑰 → JSON」。
 
-「API 和服務 → 已啟用的 API → Places API (New) → 配額與系統限制」，把每天的 SearchNearby 請求數調低，例如每天 200 次。Geocoding API 也可以設每天 500 次。
+2. Cloud Shell 右上角「⋮ → 下載」把 `github-deploy-key.json` 下載下來。
+3. GitHub repo → Settings → Secrets and variables → Actions：
+   - **Secrets** 新增 `FIREBASE_SERVICE_ACCOUNT`，內容貼整個 JSON 檔。
+   - **Variables** 新增 `FIREBASE_PROJECT_ID`，值是專案 ID。
+4. 把 Cloud Shell 和電腦上的 `github-deploy-key.json` 都刪掉。這個 JSON 不要傳給任何人。
+
+### 按一次「一鍵設定」
+
+GitHub repo → Actions → 左邊選「一鍵設定」→ Run workflow。它會：
+
+1. 開啟 Places API (New)、Geocoding API、Maps JavaScript API，以及部署需要的 API。
+2. 建兩把有限制的金鑰（已經有就只更新限制）：
+   - `googlefood-server`：只能呼叫 Places API (New) 和 Geocoding API，存成 secret `PLACES_API_KEY`。
+   - `googlefood-browser`：只能呼叫 Maps JavaScript API，只能從 `https://專案ID.web.app` 和 `https://專案ID.firebaseapp.com` 使用，存成 secret `MAPS_BROWSER_KEY`。
+3. 部署網頁和後端，完成後在執行摘要顯示網址。
+
+金鑰的值不會印在 log 裡。可以重複執行，不會重複建立。第一次部署新專案的函式偶爾會因為權限還沒生效而失敗，等幾分鐘再按一次就好。
+
+### 之後
+
+- **合併到 main**：自動部署網頁和後端。
+- **開 PR**：自動部署到預覽網址並留言在 PR 上。預覽網址不在地圖金鑰的允許清單，所以預覽上地圖不會顯示，清單照常能用。後端用的是正式網址那一份。
+- 要加自己的網域，可以在 repo Variables 新增 `MAPS_EXTRA_REFERRERS`（例如 `https://food.example.com/*`），再按一次「一鍵設定」。
+
+### 選用：每日上限
+
+「API 和服務 → 已啟用的 API → Places API (New) → 配額與系統限制」，把每天的 SearchNearby 請求數調低，例如每天 200 次，可以防止被亂打。
 後端另外有每個 IP 10 分鐘 60 次的限制，函式最多 2 個實例。
 
-### 5. 部署
+### 選用：正式地圖樣式
+
+在 Google Cloud「Google 地圖平台 → 地圖管理」建一個 JavaScript 向量地圖的 Map ID，
+在 `functions/.env` 寫 `MAPS_MAP_ID=你的MapID` 再部署。沒設的話用 Google 的 `DEMO_MAP_ID`，開發測試可以用。
+
+### 不用 GitHub 也可以手動部署
 
 ```bash
 npm install -g firebase-tools
 firebase login
-firebase use --add            # 選剛剛的專案
-firebase functions:secrets:set PLACES_API_KEY     # 貼伺服器用金鑰
-firebase functions:secrets:set MAPS_BROWSER_KEY   # 貼瀏覽器用金鑰
-cd functions && npm ci && npm test && cd ..
+firebase use --add
+firebase functions:secrets:set PLACES_API_KEY
+firebase functions:secrets:set MAPS_BROWSER_KEY
+cd functions && npm ci && cd ..
 firebase deploy
 ```
-
-部署完打開 `https://專案ID.web.app` 就能用。定位需要 https，Firebase Hosting 本來就是。
-
-（選用）正式地圖樣式：在 Google Cloud「Google 地圖平台 → 地圖管理」建一個 JavaScript 向量地圖的 Map ID，
-在 `functions/.env` 寫 `MAPS_MAP_ID=你的MapID` 再部署函式。沒設的話用 Google 的 `DEMO_MAP_ID`，開發測試可以用。
-
-### 6. PR 預覽網址（選用）
-
-開 PR 時 GitHub Actions 會把網頁部署到預覽網址並留言在 PR 上（後端用的是已部署的正式函式）。要啟用：
-
-1. Google Cloud「IAM → 服務帳戶」建一個 `github-deploy`，角色給：Firebase Hosting 管理員、Cloud Run 檢視者、Cloud Functions 檢視者、API 金鑰檢視者。
-2. 在這個服務帳戶「金鑰 → 新增金鑰 → JSON」，下載。
-3. GitHub repo → Settings → Secrets and variables → Actions：
-   - Secrets 新增 `FIREBASE_SERVICE_ACCOUNT`，內容貼整個 JSON。
-   - Variables 新增 `FIREBASE_PROJECT_ID`，值是專案 ID。
-
-還沒設定時，預覽和部署的工作會自動跳過。設好之後，合併到 `main` 也會自動部署網頁到正式網址。
-**後端函式不會自動部署**，改了 `functions/` 要自己跑 `firebase deploy --only functions`。
 
 ## 本機測試
 
