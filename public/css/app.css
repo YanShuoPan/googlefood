@@ -41,7 +41,15 @@ main { padding: 0 16px 24px; max-width: 640px; margin: 0 auto; }
   border: 1px solid var(--line); background: var(--surface-2); color: var(--gold);
   border-radius: 999px; padding: 6px 12px; font-weight: 700; font-size: 14px;
 }
-.chip[aria-pressed="true"] { border-color: var(--gold); }
+.chip { position: relative; display: inline-flex; align-items: center; }
+.chip select {
+  appearance: none; -webkit-appearance: none; border: 0; background: transparent; color: inherit;
+  font: inherit; padding: 0 16px 0 0; cursor: pointer;
+}
+.chip select:focus-visible { outline: 2px solid var(--gold); outline-offset: 4px; border-radius: 4px; }
+.chip::after { content: "▾"; position: absolute; right: 10px; pointer-events: none; font-size: 12px; }
+.chip option { color: #000; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 .map-wrap { position: relative; }
 .map {
