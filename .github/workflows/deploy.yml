@@ -1,0 +1,39 @@
+# 部署網頁（Hosting）和後端函式（Functions）到正式網址。
+# 合併到 main 時自動跑；也可以在 Actions 頁面手動按 Run workflow。
+# 還沒設定 FIREBASE_PROJECT_ID 時會自動跳過。
+name: Deploy
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  deploy:
+    if: ${{ vars.FIREBASE_PROJECT_ID != '' }}
+    runs-on: ubuntu-latest
+    concurrency:
+      group: firebase-deploy
+      cancel-in-progress: false
+    env:
+      PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: functions/package-lock.json
+      - name: 安裝後端套件並跑測試
+        working-directory: functions
+        run: |
+          npm ci
+          npm test
+      - uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+      - name: 部署
+        run: npx --yes firebase-tools@15 deploy --only functions,hosting --project "$PROJECT_ID" --non-interactive --force
+      - name: 網址
+        run: echo "上線網址：https://${PROJECT_ID}.web.app" >> "$GITHUB_STEP_SUMMARY"

@@ -521,6 +521,10 @@ async function start() {
   bind();
   render();
   const note = $("#mapNote");
+  gmap.onAuthFailure(() => {
+    note.textContent = "這個網址不能載入地圖（預覽網址不在地圖金鑰的允許清單），下面的清單照常能用";
+    note.hidden = false;
+  });
   try {
     const cfg = await api.getConfig();
     state.mapReady = await gmap.initMap($("#map"), cfg, state.origin || DEFAULT_CENTER);
