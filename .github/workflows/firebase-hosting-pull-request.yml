@@ -14,10 +14,21 @@ jobs:
     if: ${{ vars.FIREBASE_PROJECT_ID != '' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     steps:
+      - name: 整理設定（去掉多餘的空白和換行）
+        id: cfg
+        env:
+          RAW_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+          RAW_EXTRA_REFERRERS: ${{ vars.MAPS_EXTRA_REFERRERS }}
+        run: |
+          pid="$(printf '%s' "$RAW_PROJECT_ID" | tr -d '[:space:]')"
+          refs="$(printf '%s' "$RAW_EXTRA_REFERRERS" | tr -d '[:space:]')"
+          echo "PROJECT_ID=$pid" >> "$GITHUB_ENV"
+          echo "EXTRA_REFERRERS=$refs" >> "$GITHUB_ENV"
+          echo "project_id=$pid" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
       - uses: FirebaseExtended/action-hosting-deploy@v0
         with:
           repoToken: ${{ secrets.GITHUB_TOKEN }}
           firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-          projectId: ${{ vars.FIREBASE_PROJECT_ID }}
+          projectId: ${{ steps.cfg.outputs.project_id }}
           expires: 7d

@@ -5,7 +5,8 @@
 set -euo pipefail
 
 : "${PROJECT_ID:?需要 PROJECT_ID}"
-P="$PROJECT_ID"
+P="$(printf '%s' "$PROJECT_ID" | tr -d '[:space:]')"
+EXTRA_REFERRERS="$(printf '%s' "${EXTRA_REFERRERS:-}" | tr -d '[:space:]')"
 SERVER_KEY_NAME="googlefood-server"
 BROWSER_KEY_NAME="googlefood-browser"
 REFERRERS="https://${P}.web.app/*,https://${P}.firebaseapp.com/*"
