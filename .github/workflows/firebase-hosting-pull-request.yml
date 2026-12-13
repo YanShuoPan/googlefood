@@ -1,0 +1,23 @@
+# PR 開出來時，把網頁部署到 Firebase Hosting 的預覽網址，並把網址留言在 PR 上。
+# 需要先在 repo 設定：
+#   Variables → FIREBASE_PROJECT_ID（你的 Firebase 專案 ID）
+#   Secrets   → FIREBASE_SERVICE_ACCOUNT（服務帳戶 JSON，見 README）
+# 還沒設定時這個工作會直接跳過，不會失敗。
+name: Deploy preview
+on: pull_request
+permissions:
+  checks: write
+  contents: read
+  pull-requests: write
+jobs:
+  preview:
+    if: ${{ vars.FIREBASE_PROJECT_ID != '' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          projectId: ${{ vars.FIREBASE_PROJECT_ID }}
+          expires: 7d
