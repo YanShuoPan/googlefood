@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { buildTextRequest, cells, googleMinRating, isFood, plan, searchText, TEXT_FIELD_MASK, MAX_CALLS } from "../lib/textsearch.js";
+import { buildTextRequest, cells, googleMinRating, isFood, plan, searchText, openAt, taipeiWeekday, TEXT_FIELD_MASK, TEXT_MODES, MAX_CALLS } from "../lib/textsearch.js";
 import { distanceMeters } from "../lib/geo.js";
 
 const origin = { lat: 24.9937, lng: 121.301 };
@@ -17,9 +17,12 @@ test("小範圍 1 塊 3 頁，大範圍 4 塊 2 頁，最多 8 次", () => {
   assert.deepEqual(plan(1000), { split: 1, pages: 3 });
   assert.deepEqual(plan(2000), { split: 2, pages: 2 });
   for (const r of [500, 1000, 1500, 2000, 5000]) {
-    const { split, pages } = plan(r);
-    assert.ok(split * split * pages <= MAX_CALLS);
+    for (const m of Object.values(TEXT_MODES)) {
+      const { split, pages } = plan(r, m.queries.length);
+      assert.ok(split * split * pages * m.queries.length <= MAX_CALLS, `${r} ${m.queries}`);
+    }
   }
+  assert.deepEqual(plan(3000, 4), { split: 1, pages: 2 });
 });
 
 test("切塊蓋住整個圓", () => {
@@ -37,14 +40,18 @@ test("切塊蓋住整個圓", () => {
 
 test("文字搜尋的請求內容", () => {
   const rect = cells({ ...origin, radius: 1000 }, 1)[0];
-  const b = buildTextRequest({ mode: "breakfast", rectangle: rect, minRating: 3.8 });
+  const b = buildTextRequest({ query: "早餐", rectangle: rect, minRating: 3.8 });
   assert.equal(b.textQuery, "早餐");
   assert.equal(b.minRating, 3.5);
   assert.equal(b.pageSize, 20);
   assert.ok(b.locationRestriction.rectangle);
   assert.equal(b.pageToken, undefined);
-  assert.equal(buildTextRequest({ mode: "food", rectangle: rect, minRating: 4, pageToken: "T" }).pageToken, "T");
-  assert.throws(() => buildTextRequest({ mode: "outing", rectangle: rect, minRating: 4 }));
+  assert.equal(buildTextRequest({ query: "美食", rectangle: rect, minRating: 4, pageToken: "T" }).pageToken, "T");
+  assert.throws(() => buildTextRequest({ rectangle: rect, minRating: 4 }));
+  assert.deepEqual(TEXT_MODES.food.queries, ["美食"]);
+  assert.deepEqual(TEXT_MODES.dinner.queries, ["晚餐"]);
+  assert.ok(TEXT_MODES.breakfast.queries.includes("豆漿"));
+  assert.ok(TEXT_FIELD_MASK.includes("places.regularOpeningHours.periods"));
   assert.ok(TEXT_FIELD_MASK.includes("nextPageToken"));
   assert.ok(TEXT_FIELD_MASK.includes("places.types"));
   assert.ok(!TEXT_FIELD_MASK.includes("reviews"));
@@ -124,4 +131,48 @@ test("沒有下一頁就停；有一塊失敗還是回傳其他塊", async () =>
 test("全部失敗就回報錯誤", async () => {
   const fetchImpl = async () => ({ ok: false, status: 403, text: async () => "denied" });
   await assert.rejects(() => searchText({ ...origin, radius: 800, mode: "food", minRating: 4, minReviews: 0, apiKey: "K", fetchImpl }), /403/);
+});
+
+test("今晚有沒有開", () => {
+  const p = (od, oh, cd, ch) => ({ open: { day: od, hour: oh, minute: 0 }, close: { day: cd, hour: ch, minute: 0 } });
+  const tue = 2;
+  const t = 18 * 60 + 30;
+  assert.equal(openAt([p(tue, 6, tue, 13)], tue, t), false); // 早餐店，只開早上
+  assert.equal(openAt([p(tue, 11, tue, 21)], tue, t), true);
+  assert.equal(openAt([p(tue, 17, 3, 2)], tue, t), true); // 開到隔天凌晨
+  assert.equal(openAt([p(6, 17, 0, 2)], 0, 60), true); // 星期六晚上開到星期日凌晨（跨週）
+  assert.equal(openAt([p(1, 11, 1, 21)], tue, t), false); // 今天公休
+  assert.equal(openAt([{ open: { day: 0, hour: 0, minute: 0 } }], tue, t), true); // 24 小時
+  assert.equal(openAt(undefined, tue, t), null);
+  assert.equal(taipeiWeekday(new Date("2026-12-14T20:00:00Z")), 2); // 台北已經是 12/15 星期二
+});
+
+test("早餐四個字各搜一次、合併；晚餐標記今晚有沒有開", async () => {
+  const queries = [];
+  const fetchImpl = async (url, init) => {
+    const b = JSON.parse(init.body);
+    queries.push(b.textQuery);
+    const k = queries.length;
+    return {
+      ok: true,
+      json: async () => ({
+        places: [
+          place("shared", 0.001),
+          place("q" + k, 0.002, { regularOpeningHours: { periods: [{ open: { day: 2, hour: 6 }, close: { day: 2, hour: 12 } }] } }),
+        ],
+        nextPageToken: b.pageToken ? undefined : "N",
+      }),
+    };
+  };
+  const r = await searchText({ ...origin, radius: 3000, mode: "breakfast", minRating: 4, minReviews: 0, apiKey: "K", fetchImpl });
+  assert.equal(r.calls, 8);
+  assert.deepEqual([...new Set(queries)].sort(), ["早午餐", "早餐", "蛋餅", "豆漿"].sort());
+  assert.equal(r.places.filter((p) => p.id === "shared").length, 1);
+  assert.equal(r.places.length, 9);
+
+  queries.length = 0;
+  const d = await searchText({ ...origin, radius: 1000, mode: "dinner", minRating: 4, minReviews: 0, apiKey: "K", fetchImpl, now: new Date("2026-12-15T04:00:00Z") });
+  assert.ok(queries.every((q) => q === "晚餐"));
+  assert.equal(d.places.find((p) => p.id.startsWith("q")).openTonight, false);
+  assert.equal(d.places.find((p) => p.id === "shared").openTonight, null);
 });
